@@ -3,88 +3,103 @@
   "features": [
     {
       "feature": "roll_mean_168",
-      "importance": 3395,
-      "importance_pct": 13.69
-    },
-    {
-      "feature": "dayofyear",
-      "importance": 2621,
-      "importance_pct": 10.57
+      "importance": 3283,
+      "importance_pct": 13.24
     },
     {
       "feature": "roll_std_168",
-      "importance": 2585,
-      "importance_pct": 10.42
+      "importance": 2625,
+      "importance_pct": 10.58
     },
     {
       "feature": "roll_mean_24",
-      "importance": 2432,
-      "importance_pct": 9.81
+      "importance": 2456,
+      "importance_pct": 9.9
+    },
+    {
+      "feature": "dayofyear",
+      "importance": 2417,
+      "importance_pct": 9.75
     },
     {
       "feature": "doy_sin",
-      "importance": 2231,
-      "importance_pct": 9.0
+      "importance": 2165,
+      "importance_pct": 8.73
     },
     {
       "feature": "dayofweek",
-      "importance": 2143,
-      "importance_pct": 8.64
+      "importance": 1963,
+      "importance_pct": 7.92
     },
     {
       "feature": "doy_cos",
-      "importance": 2001,
-      "importance_pct": 8.07
+      "importance": 1924,
+      "importance_pct": 7.76
     },
     {
       "feature": "roll_std_24",
-      "importance": 1465,
-      "importance_pct": 5.91
+      "importance": 1542,
+      "importance_pct": 6.22
     },
     {
       "feature": "lag_24",
-      "importance": 1452,
-      "importance_pct": 5.85
+      "importance": 1468,
+      "importance_pct": 5.92
     },
     {
       "feature": "lag_336",
-      "importance": 1154,
-      "importance_pct": 4.65
+      "importance": 1102,
+      "importance_pct": 4.44
     },
     {
       "feature": "lag_168",
-      "importance": 1053,
-      "importance_pct": 4.25
+      "importance": 901,
+      "importance_pct": 3.63
     },
     {
       "feature": "lag_48",
-      "importance": 762,
-      "importance_pct": 3.07
+      "importance": 835,
+      "importance_pct": 3.37
     },
     {
       "feature": "hour",
-      "importance": 519,
-      "importance_pct": 2.09
+      "importance": 555,
+      "importance_pct": 2.24
     },
     {
       "feature": "hour_cos",
-      "importance": 399,
-      "importance_pct": 1.61
+      "importance": 358,
+      "importance_pct": 1.44
     },
     {
-      "feature": "month",
-      "importance": 237,
-      "importance_pct": 0.96
+      "feature": "is_holiday",
+      "importance": 261,
+      "importance_pct": 1.05
     },
     {
       "feature": "hour_sin",
-      "importance": 223,
-      "importance_pct": 0.9
+      "importance": 244,
+      "importance_pct": 0.98
+    },
+    {
+      "feature": "is_holiday_after",
+      "importance": 244,
+      "importance_pct": 0.98
+    },
+    {
+      "feature": "month",
+      "importance": 236,
+      "importance_pct": 0.95
     },
     {
       "feature": "is_weekend",
-      "importance": 128,
-      "importance_pct": 0.52
+      "importance": 134,
+      "importance_pct": 0.54
+    },
+    {
+      "feature": "is_holiday_eve",
+      "importance": 87,
+      "importance_pct": 0.35
     }
   ]
 }

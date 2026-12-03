@@ -6,31 +6,139 @@
     "train_start": "2002-01-01T01:00:00",
     "train_end": "2017-08-03T00:00:00",
     "test_start": "2017-08-03T01:00:00",
-    "test_end": "2018-08-03T00:00:00"
+    "test_end": "2018-08-03T00:00:00",
+    "mase_denominator_mw": 3000.01
+  },
+  "horizon_notes": {
+    "24h_ahead": [
+      "Naive (t-24h)",
+      "Seasonal Naive (t-168h)",
+      "ARIMA",
+      "LightGBM"
+    ],
+    "multi_horizon_no_recent_load": [
+      "Prophet (no recent-load input)"
+    ]
   },
   "models": {
+    "Naive (t-24h)": {
+      "mae": 2306.8,
+      "rmse": 3146.15,
+      "mape": 7.32,
+      "bias": -6.46,
+      "mase": 0.7689
+    },
     "Seasonal Naive (t-168h)": {
       "mae": 3581.81,
       "rmse": 4852.33,
-      "mape": 11.22
+      "mape": 11.22,
+      "bias": -37.32,
+      "mase": 1.1939
     },
     "ARIMA": {
-      "mae": 5680.02,
-      "rmse": 6645.42,
-      "mape": 19.59
+      "mae": 2448.87,
+      "rmse": 3231.47,
+      "mape": 7.65,
+      "bias": 24.21,
+      "mase": 0.8163
     },
-    "Prophet": {
+    "Prophet (no recent-load input)": {
       "mae": 3241.42,
       "rmse": 4227.92,
-      "mape": 10.23
+      "mape": 10.23,
+      "bias": -484.05,
+      "mase": 1.0805
     },
     "LightGBM": {
-      "mae": 1881.49,
-      "rmse": 2558.01,
-      "mape": 5.91
+      "mae": 1858.73,
+      "rmse": 2533.64,
+      "mape": 5.82,
+      "bias": 75.4,
+      "mase": 0.6196
     }
   },
   "best_model": "LightGBM",
+  "bootstrap_ci": {
+    "Naive (t-24h)": {
+      "mae_low": 2165.49,
+      "mae_high": 2453.8
+    },
+    "Seasonal Naive (t-168h)": {
+      "mae_low": 3312.47,
+      "mae_high": 3849.1
+    },
+    "ARIMA": {
+      "mae_low": 2317.1,
+      "mae_high": 2569.14
+    },
+    "Prophet (no recent-load input)": {
+      "mae_low": 3042.98,
+      "mae_high": 3457.66
+    },
+    "LightGBM": {
+      "mae_low": 1735.44,
+      "mae_high": 1978.7
+    }
+  },
+  "significance": {
+    "Naive (t-24h)": {
+      "dm_stat": -7.1134,
+      "p_value": 1.2215e-12
+    },
+    "Seasonal Naive (t-168h)": {
+      "dm_stat": -13.1222,
+      "p_value": 5.7236e-39
+    },
+    "ARIMA": {
+      "dm_stat": -9.7788,
+      "p_value": 1.8088e-22
+    },
+    "Prophet (no recent-load input)": {
+      "dm_stat": -15.2117,
+      "p_value": 1.3454e-51
+    }
+  },
+  "intervals": {
+    "nominal": 0.8,
+    "method": "CQR split-conformal",
+    "calibration_rows": 8760,
+    "q_mw": 796.45,
+    "coverage": 0.7734,
+    "mean_width_mw": 5521.11,
+    "raw_coverage": 0.574,
+    "coverage_by_hour": [
+      0.7836,
+      0.8,
+      0.7973,
+      0.811,
+      0.8192,
+      0.8329,
+      0.8247,
+      0.8027,
+      0.8137,
+      0.8164,
+      0.7918,
+      0.7781,
+      0.7781,
+      0.7479,
+      0.737,
+      0.726,
+      0.7315,
+      0.726,
+      0.7288,
+      0.7288,
+      0.737,
+      0.7342,
+      0.7452,
+      0.7699
+    ]
+  },
+  "residual_diagnostics": {
+    "model": "LightGBM",
+    "acf_lag24": 0.05,
+    "acf_lag168": -0.0561,
+    "ljung_box_p_lag24": 0.0
+  },
   "lightgbm_cv": {
     "n_splits": 5,
     "train_feature_rows": 136296,
@@ -39,52 +147,57 @@
         "fold": 1,
         "train_rows": 22716,
         "val_rows": 22716,
-        "mae": 1666.1,
-        "rmse": 2430.37,
-        "mape": 4.82
+        "mae": 1662.72,
+        "rmse": 2393.24,
+        "mape": 4.81,
+        "bias": -400.83
       },
       {
         "fold": 2,
         "train_rows": 45432,
         "val_rows": 22716,
-        "mae": 1602.75,
-        "rmse": 2263.0,
-        "mape": 4.76
+        "mae": 1590.51,
+        "rmse": 2232.78,
+        "mape": 4.72,
+        "bias": -63.76
       },
       {
         "fold": 3,
         "train_rows": 68148,
         "val_rows": 22716,
-        "mae": 1564.03,
-        "rmse": 2217.36,
-        "mape": 4.73
+        "mae": 1561.92,
+        "rmse": 2203.56,
+        "mape": 4.72,
+        "bias": 56.58
       },
       {
         "fold": 4,
         "train_rows": 90864,
         "val_rows": 22716,
-        "mae": 1722.06,
-        "rmse": 2385.73,
-        "mape": 5.31
+        "mae": 1709.5,
+        "rmse": 2359.79,
+        "mape": 5.27,
+        "bias": 241.64
       },
       {
         "fold": 5,
         "train_rows": 113580,
         "val_rows": 22716,
-        "mae": 1738.98,
-        "rmse": 2358.54,
-        "mape": 5.46
+        "mae": 1715.85,
+        "rmse": 2329.1,
+        "mape": 5.38,
+        "bias": 195.68
       }
     ],
     "mean": {
-      "mae": 1658.78,
-      "rmse": 2331.0,
-      "mape": 5.02
+      "mae": 1648.1,
+      "rmse": 2303.69,
+      "mape": 4.98
     },
     "std": {
-      "mae": 67.24,
-      "rmse": 78.95,
-      "mape": 0.31
+      "mae": 62.16,
+      "rmse": 73.3,
+      "mape": 0.29
     }
   }
 }

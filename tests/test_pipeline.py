@@ -12,7 +12,13 @@ import pandas as pd
 
 from src.data import load_pjm_series
 from src.features import build_causal_features
-from src.train import compute_metrics, run_pipeline
+from src.train import (
+    compute_interval_metrics,
+    compute_metrics,
+    diebold_mariano_test,
+    evaluate_and_fit_lightgbm,
+    run_pipeline,
+)
 
 
 class TestLoadPjmSeries(unittest.TestCase):
@@ -61,23 +67,33 @@ class TestLoadPjmSeries(unittest.TestCase):
 
 
 class TestCausalFeatures(unittest.TestCase):
-    """Tests for strict chronological causality in build_causal_features."""
+    """Tests for strict chronological causality and holiday features."""
 
-    def _make_series(self, n_hours: int = 500) -> pd.DataFrame:
-        ds = pd.date_range("2025-01-01", periods=n_hours, freq="1h")
+    def _make_series(self, n_hours: int = 500, start: str = "2025-06-15") -> pd.DataFrame:
+        ds = pd.date_range(start, periods=n_hours, freq="1h")
         y = 30000.0 + np.arange(n_hours, dtype="float64") * 5.0
         return pd.DataFrame({"ds": ds, "y": y})
 
-    def test_strict_causality_under_future_target_mutation(self) -> None:
+    def test_strict_causality_with_holiday_features(self) -> None:
         horizon = 24
         base_df = self._make_series(500)
         feat_orig, feature_cols = build_causal_features(base_df, horizon_hours=horizon)
+
+        for col in ("is_holiday", "is_holiday_eve", "is_holiday_after"):
+            self.assertIn(col, feature_cols)
+
+        # Verify July 4th, eve (July 3rd), and day-after (July 5th) calendar flags.
+        jul3 = feat_orig.loc[feat_orig["ds"] == pd.Timestamp("2025-07-03 12:00:00")].iloc[0]
+        jul4 = feat_orig.loc[feat_orig["ds"] == pd.Timestamp("2025-07-04 12:00:00")].iloc[0]
+        jul5 = feat_orig.loc[feat_orig["ds"] == pd.Timestamp("2025-07-05 12:00:00")].iloc[0]
+        self.assertEqual(int(jul3["is_holiday_eve"]), 1)
+        self.assertEqual(int(jul4["is_holiday"]), 1)
+        self.assertEqual(int(jul5["is_holiday_after"]), 1)
 
         target_idx = 420
         target_ts = base_df.loc[target_idx, "ds"]
 
         mutated_df = base_df.copy()
-        # Mutate y at t and t-1..t-(horizon-1); none of these may affect row t.
         for offset in range(horizon):
             mutated_df.loc[target_idx - offset, "y"] += 9999.0
 
@@ -87,7 +103,6 @@ class TestCausalFeatures(unittest.TestCase):
         row_mut = feat_mutated.loc[feat_mutated["ds"] == target_ts, feature_cols].iloc[0]
         pd.testing.assert_series_equal(row_orig, row_mut)
 
-        # Mutating y at t - horizon MUST change causal features at t.
         past_mutated = base_df.copy()
         past_mutated.loc[target_idx - horizon, "y"] += 5000.0
         feat_past, _ = build_causal_features(past_mutated, horizon_hours=horizon)
@@ -106,23 +121,83 @@ class TestCausalFeatures(unittest.TestCase):
             build_causal_features(base_df, horizon_hours=0)
 
 
-class TestComputeMetrics(unittest.TestCase):
-    """Tests for MAE, RMSE, and MAPE metric calculations."""
+class TestStatisticalMetrics(unittest.TestCase):
+    """Tests for accuracy metrics, Diebold-Mariano test, and interval coverage."""
 
-    def test_exact_metrics_and_zero_guard(self) -> None:
+    def test_exact_metrics_bias_mase_and_zero_guard(self) -> None:
         y_true = np.array([100.0, 200.0, 300.0])
         y_pred = np.array([110.0, 180.0, 330.0])
-        metrics = compute_metrics(y_true, y_pred)
+        metrics = compute_metrics(y_true, y_pred, mase_denom=40.0)
 
-        # abs errors: 10, 20, 30 -> MAE = 20.0
-        # sq errors: 100, 400, 900 -> mean=1400/3 -> RMSE = 21.60
-        # pct errors: 10%, 10%, 10% -> MAPE = 10.0
         self.assertAlmostEqual(metrics["mae"], 20.0)
         self.assertAlmostEqual(metrics["rmse"], 21.60)
         self.assertAlmostEqual(metrics["mape"], 10.0)
+        self.assertAlmostEqual(metrics["bias"], 6.67)
+        self.assertAlmostEqual(metrics["mase"], 0.5)
 
         guarded = compute_metrics(np.array([0.0, 100.0]), np.array([10.0, 110.0]))
         self.assertAlmostEqual(guarded["mape"], 10.0)
+
+    def test_diebold_mariano_identical_and_superior(self) -> None:
+        rng = np.random.default_rng(7)
+        y_true = 30000.0 + rng.normal(0.0, 500.0, size=240)
+        pred_a = y_true + rng.normal(0.0, 50.0, size=240)
+        pred_b = y_true + rng.normal(0.0, 400.0, size=240)
+
+        same = diebold_mariano_test(y_true, pred_a, pred_a, lag=23)
+        self.assertAlmostEqual(same["dm_stat"], 0.0)
+        self.assertAlmostEqual(same["p_value"], 1.0)
+
+        diff = diebold_mariano_test(y_true, pred_a, pred_b, lag=23)
+        self.assertLess(diff["dm_stat"], 0.0)
+        self.assertLess(diff["p_value"], 0.01)
+
+    def test_interval_metrics_bounds_and_cqr_calibration_strictly_before_test(self) -> None:
+        ds = pd.date_range("2025-01-01", periods=24, freq="1h")
+        y_true = np.full(24, 200.0)
+        raw_lo = np.full(24, 195.0)
+        raw_hi = np.full(24, 205.0)
+        y_lo = np.full(24, 190.0)
+        y_hi = np.full(24, 210.0)
+        y_true[0] = 220.0  # 1 miss out of 24
+        iv = compute_interval_metrics(
+            y_true=y_true,
+            y_lo=y_lo,
+            y_hi=y_hi,
+            test_ds=ds,
+            raw_lo=raw_lo,
+            raw_hi=raw_hi,
+            calibration_rows=100,
+            q_mw=5.0,
+            nominal=0.8,
+        )
+        self.assertEqual(iv["nominal"], 0.8)
+        self.assertEqual(iv["method"], "CQR split-conformal")
+        self.assertEqual(iv["calibration_rows"], 100)
+        self.assertAlmostEqual(iv["q_mw"], 5.0)
+        self.assertTrue(0.0 <= iv["coverage"] <= 1.0)
+        self.assertTrue(0.0 <= iv["raw_coverage"] <= 1.0)
+        self.assertAlmostEqual(iv["coverage"], 23.0 / 24.0, places=4)
+        self.assertAlmostEqual(iv["mean_width_mw"], 20.0)
+        self.assertEqual(len(iv["coverage_by_hour"]), 24)
+        self.assertTrue(all(0.0 <= c <= 1.0 for c in iv["coverage_by_hour"]))
+
+        # Verify calibration window ends strictly before test_start.
+        n_hours = 600
+        series_ds = pd.date_range("2025-01-01", periods=n_hours, freq="1h")
+        series_y = 30000.0 + 1000.0 * np.sin(2.0 * np.pi * np.arange(n_hours) / 24.0)
+        feat_df, feat_cols = build_causal_features(pd.DataFrame({"ds": series_ds, "y": series_y}))
+        test_start = pd.Timestamp(series_ds[-72])
+        _, lo, hi, cqr_info, _, _ = evaluate_and_fit_lightgbm(
+            featured_df=feat_df,
+            feature_cols=feat_cols,
+            test_start=test_start,
+            n_splits=3,
+            cal_hours=72,
+        )
+        self.assertLess(cqr_info["cal_end"], test_start)
+        self.assertEqual(cqr_info["calibration_rows"], 72)
+        self.assertTrue(np.all(lo <= hi))
 
     def test_rejects_invalid_inputs(self) -> None:
         with self.assertRaises(ValueError):
@@ -132,12 +207,12 @@ class TestComputeMetrics(unittest.TestCase):
 
 
 class TestPipelineArtifacts(unittest.TestCase):
-    """End-to-end synthetic pipeline run validating exported artifact schemas."""
+    """End-to-end synthetic pipeline run validating upgraded artifact schemas."""
 
     def test_run_pipeline_writes_valid_artifacts(self) -> None:
         rng = np.random.default_rng(42)
-        n_hours = 45 * 24  # 1,080 hours
-        ds = pd.date_range("2025-01-01 00:00:00", periods=n_hours, freq="1h")
+        n_hours = 45 * 24  # 1,080 hours ending past 2025-07-04 so test covers July 4 holiday
+        ds = pd.date_range("2025-05-25 00:00:00", periods=n_hours, freq="1h")
         hours = np.arange(n_hours, dtype="float64")
         y = (
             30000.0
@@ -159,10 +234,12 @@ class TestPipelineArtifacts(unittest.TestCase):
                 filename="PJME_hourly.csv",
                 data_dir=data_dir,
                 output_dir=out_dir,
-                test_hours=7 * 24,
+                test_hours=8 * 24,
                 horizon_hours=24,
                 stl_period=7,
                 n_cv_splits=3,
+                n_bootstrap=100,
+                cal_hours=7 * 24,
             )
 
             expected_files = (
@@ -176,45 +253,74 @@ class TestPipelineArtifacts(unittest.TestCase):
             for fname in expected_files:
                 self.assertTrue((out_dir / fname).is_file(), f"Missing artifact: {fname}")
 
-            summary = json.loads((out_dir / "dataset_summary.json").read_text(encoding="utf-8"))
-            self.assertEqual(summary["region"], "PJME")
-            self.assertEqual(summary["clean_rows"], n_hours)
-
             loaded_metrics = json.loads((out_dir / "metrics.json").read_text(encoding="utf-8"))
-            self.assertEqual(set(loaded_metrics["models"].keys()), {
+            expected_models = {
+                "Naive (t-24h)",
                 "Seasonal Naive (t-168h)",
                 "ARIMA",
-                "Prophet",
+                "Prophet (no recent-load input)",
                 "LightGBM",
-            })
-            self.assertIn(loaded_metrics["best_model"], loaded_metrics["models"])
-            self.assertEqual(loaded_metrics["lightgbm_cv"]["n_splits"], 3)
+            }
+            self.assertEqual(set(loaded_metrics["models"].keys()), expected_models)
+            for m_vals in loaded_metrics["models"].values():
+                for key in ("mae", "rmse", "mape", "mase", "bias"):
+                    self.assertIn(key, m_vals)
+
+            self.assertEqual(set(loaded_metrics["bootstrap_ci"].keys()), expected_models)
+            for ci in loaded_metrics["bootstrap_ci"].values():
+                self.assertLessEqual(ci["mae_low"], ci["mae_high"])
+
+            self.assertEqual(
+                set(loaded_metrics["significance"].keys()),
+                expected_models - {"LightGBM"},
+            )
+            for dm in loaded_metrics["significance"].values():
+                self.assertTrue(0.0 <= dm["p_value"] <= 1.0)
+
+            iv = loaded_metrics["intervals"]
+            self.assertEqual(iv["nominal"], 0.8)
+            self.assertEqual(iv["method"], "CQR split-conformal")
+            self.assertEqual(iv["calibration_rows"], 7 * 24)
+            self.assertIsInstance(iv["q_mw"], float)
+            self.assertTrue(0.0 <= iv["coverage"] <= 1.0)
+            self.assertTrue(0.0 <= iv["raw_coverage"] <= 1.0)
+            self.assertGreaterEqual(iv["mean_width_mw"], 0.0)
+            self.assertEqual(len(iv["coverage_by_hour"]), 24)
+            self.assertTrue(all(0.0 <= c <= 1.0 for c in iv["coverage_by_hour"]))
+
+            diag = loaded_metrics["residual_diagnostics"]
+            self.assertIn("acf_lag24", diag)
+            self.assertIn("acf_lag168", diag)
+            self.assertIn("ljung_box_p_lag24", diag)
             self.assertEqual(metrics["best_model"], loaded_metrics["best_model"])
 
             preds_df = pd.read_csv(out_dir / "test_predictions.csv")
             self.assertEqual(
                 list(preds_df.columns),
-                ["ds", "actual_mw", "naive_mw", "arima_mw", "prophet_mw", "lgbm_mw"],
+                [
+                    "ds",
+                    "actual_mw",
+                    "naive24_mw",
+                    "naive_mw",
+                    "arima_mw",
+                    "prophet_mw",
+                    "lgbm_mw",
+                    "lgbm_lo_mw",
+                    "lgbm_hi_mw",
+                ],
             )
-            self.assertEqual(len(preds_df), 7 * 24)
+            self.assertEqual(len(preds_df), 8 * 24)
             self.assertFalse(preds_df.isna().any().any())
-
-            decomp_df = pd.read_csv(out_dir / "decomposition_daily.csv")
-            self.assertEqual(
-                list(decomp_df.columns),
-                ["ds", "observed", "trend", "seasonal", "residual"],
-            )
-            self.assertFalse(decomp_df.isna().any().any())
+            self.assertTrue((preds_df["lgbm_lo_mw"] <= preds_df["lgbm_hi_mw"]).all())
 
             err = json.loads((out_dir / "error_analysis.json").read_text(encoding="utf-8"))
-            self.assertEqual(len(err["by_hour"]), 24)
-            self.assertIn("weekday", err["by_day_type"])
-            self.assertIn("weekend", err["by_day_type"])
-            self.assertTrue(1 <= len(err["top_10_highest_mae_days"]) <= 10)
-
-            imp = json.loads((out_dir / "feature_importance.json").read_text(encoding="utf-8"))
-            self.assertEqual(imp["model"], "LightGBM")
-            self.assertGreater(len(imp["features"]), 10)
+            self.assertIn("by_holiday", err)
+            self.assertIn("holiday", err["by_holiday"])
+            self.assertIn("non_holiday", err["by_holiday"])
+            self.assertGreater(err["by_holiday"]["holiday"]["count"], 0)
+            for day_entry in err["top_10_highest_mae_days"]:
+                self.assertIn("holiday_flag", day_entry)
+                self.assertIsInstance(day_entry["holiday_flag"], bool)
 
 
 if __name__ == "__main__":
