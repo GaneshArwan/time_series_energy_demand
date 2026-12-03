@@ -10,4 +10,4 @@ lightgbm>=4.0.0
 prophet>=1.1.5
 holidays>=0.50
 altair>=5.0.0
-streamlit>=1.50.0
+streamlit>=1.67.0
